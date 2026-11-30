@@ -8,6 +8,25 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **A long conversation opens with its history.** Its history takes the server several
+  seconds to read, and the app gave each read 1.5 seconds before asking again, up to five times on
+  one opening. None could answer in time, so a long conversation opened empty with "Couldn't load
+  earlier messages" unless one read happened to be quick, and each of those reads still made the
+  server build the whole history. Now a conversation asks once as it opens, shows that it is loading
+  until the history arrives, and draws it then. The message box works meanwhile, as before. Only a
+  read that the server refuses, or that gets no answer in 15 seconds, says the history couldn't be
+  loaded.
+- **A Bot on Gemini 3 or later finishes what it started with a tool, on every engine.** 1.2.2 fixed
+  this on the LangGraph engines. On Google ADK, AG2, CrewAI, Langroid, Mastra and Strands, a Bot on a
+  Gemini key saved in Settings or OpenBot Desktop, or on OpenBot Cloud's AI connection, still stopped
+  once a tool's result came back, with Google's "Function call is missing a thought_signature". CrewAI
+  now sends each call back with the signature Gemini gave it, as LangGraph does, and so does ADK when
+  the same process answers the result. Where an engine cannot keep it, the call goes with Google's
+  documented placeholder for a call whose signature is not available. Requests to every other
+  provider and model are sent as before.
+
+## 1.2.3
+
 **Before upgrading.**
 
 - **Migrations run at start: four, and all are expands.** The database moves from

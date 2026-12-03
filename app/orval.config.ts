@@ -47,6 +47,10 @@ export default defineConfig({
           // An artifact's asset is bytes too, and so is an artifact export's file.
           downloadArtifactAsset: { mock: { data: new Blob([]) } },
           downloadArtifactExport: { mock: { data: new Blob([]) } },
+          // A frame of a Bot's screen as a picture is bytes as well.
+          getComputerScreenshotImage: { mock: { data: new Blob([]) } },
+          // A bug report's attachment is bytes too.
+          downloadBugReportAttachment: { mock: { data: new Blob([]) } },
         },
       },
     },

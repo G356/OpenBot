@@ -222,8 +222,10 @@ verify one.
 
 ### The updater
 
-A signed app reads `https://downloads.copilotkit.ai/latest/latest.json` at launch and every six
-hours while it runs. When that address does not answer, it reads
+A signed app reads `https://downloads.copilotkit.ai/latest/latest.json` at launch and then every
+12 to 18 minutes while it runs: 15 minutes give or take a fifth, drawn afresh for each wait, so apps
+launched together do not keep reading the feed at the same moment. When that address does not
+answer, it reads
 `https://github.com/CopilotKit/OpenBot/releases/latest/download/latest.json`, the file
 [Downloads sync](#downloadscopilotkitai) copies there. Both addresses are `plugins.updater.endpoints`
 in `tauri.macos-signing.conf.json` and `tauri.windows-signing.conf.json`, in that order, and the
@@ -945,15 +947,15 @@ behavior it is never reached, and on the default behavior it serves what `latest
 
 A forced update, for a release with a security problem and for nothing else. The security floor
 names the lowest safe release of OpenBot Desktop, the back end OpenBot Desktop runs on the computer,
-the phone app and the Recorder. An app below its floor shows one notice, "This version of OpenBot
+OpenBot Mobile and the Recorder. An app below its floor shows one notice, "This version of OpenBot
 has a security problem. Update to keep using it.", and nothing else until it is updated. OpenBot
 Desktop also stops the back end it runs on the computer: no Bot runs and routines pause, and nothing
 is deleted. Update and restart then upgrades the back end at the next start, as every update does.
 
 **Never for a company's own OpenBot.** OpenBot Desktop's own back end always follows the floor,
 because it ships with the app. Any other OpenBot follows it only when the floor lists its address
-under `cloud`, which names OpenBot Cloud's addresses and nothing else. So OpenBot Desktop, the phone
-app and the Recorder connected to a company's server ignore the floor, and so does that server.
+under `cloud`, which names OpenBot Cloud's addresses and nothing else. So OpenBot Desktop, OpenBot
+Mobile and the Recorder connected to a company's server ignore the floor, and so does that server.
 
 ### How it works
 
@@ -973,7 +975,8 @@ app and the Recorder connected to a company's server ignore the floor, and so do
   lower one, so a replayed old floor can't lift a block. Each new floor's serial is the published
   one's plus one, and a floor raised by mistake is undone by signing a newer one with a lower floor
   (`lower`).
-- **When apps check.** At launch and every six hours, with the update check. Offline, the floor the
+- **When apps check.** At launch, then OpenBot Desktop every 12 to 18 minutes, on the update
+  check's schedule, and the phone app and the Recorder every six hours. Offline, the floor the
   app kept still holds. An app that has never verified a floor runs as normal.
 - **OpenBot Cloud.** Cloud's server reads the same signed floor and raises its oldest supported app
   releases with it, so an app below the floor is refused with the update screen even if it has not

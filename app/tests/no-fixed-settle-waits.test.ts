@@ -31,6 +31,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "lets the socket's retry clock run, to prove an address that isn't there is not asked again",
   },
+  "bots-panel-start-conversation.test.tsx": {
+    most: 1,
+    why: "paces the panel's recording (OPENBOT_APP_VIDEOS) as a person presses, so its moves can be watched",
+  },
   "carry-on-carried-turn-browser.test.tsx": {
     most: 1,
     why: "proves a queued Carry on goes once when the turn ends, and no second run follows",
@@ -94,6 +98,14 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "people-lists.test.tsx": {
     most: 2,
     why: "lets a typeahead's search, which waits for typing to stop, be asked and answered",
+  },
+  "queued-send-busy-browser.test.tsx": {
+    most: 4,
+    why: "lets a held conversation refuse a queued message, then proves it goes once, and that one removed never goes",
+  },
+  "queued-send-locked-browser.test.tsx": {
+    most: 3,
+    why: "polls the fake server for the Stop, lets the held lock refuse a send, then proves the message goes once",
   },
   "roster-working.test.tsx": {
     most: 3,

@@ -105,6 +105,13 @@ server on the container's loopback, and wires it in with nothing set (see
 [deployment.md](deployment.md)); `EMBEDDED_ENGINE=off` turns that off, for an image pointed at an
 engine that runs elsewhere through this address.
 
+Asked to stop, the engine finishes the runs it is in the middle of, as the server does: it keeps
+serving for `SHUTDOWN_KEEP_SERVING_SECONDS` (0 unless set) while a load balancer stops sending it
+new runs, then stops taking connections and lets the runs under way finish for at most
+`SHUTDOWN_DRAIN_SECONDS` (6 unless set, so it fits inside the ten seconds `docker stop` gives). A
+run still going then is cut, and the server carries it on from where it was. The Helm chart sets
+both, and a termination grace period that covers them.
+
 `OPENBOT_DEFAULT_BOT_ENGINE=built-in` puts every Bot back on the server's built-in agent, for a
 deployment that does not run the engine.
 
@@ -502,6 +509,7 @@ policies apply. See [OpenAI WebRTC](https://developers.openai.com/api/docs/guide
 | `TRUSTED_ORIGINS`            | Comma-separated app origins accepted by the API, plus every host in a registered OIDC provider's discovery document. Unset, sign-in accepts the app on port 3010 at `127.0.0.1`, `[::1]` and `localhost`. |
 | `INITIAL_ADMIN_EMAILS`       | Comma-separated administrators. **Required** with any provider.                        |
 | `OPENBOT_PUBLIC_URL`         | Public address of this API. Defaults to `BETTER_AUTH_URL`.                              |
+| `OPENBOT_API_URL`            | Where programs reach this same server, when that is another address: one whose edge never asks a caller to prove it is a person (no bot check, no challenge page). Every address OpenBot gives a program is on it: a goal trigger's webhook address, a GitHub repository's webhook address, token requests, SCIM. People's browsers stay on `OPENBOT_PUBLIC_URL`. Defaults to `OPENBOT_PUBLIC_URL`. |
 | `OPENBOT_APP_URL`            | Where the browser app is served. Defaults to the first `TRUSTED_ORIGINS` entry, then the public address. |
 | `SIGNIN_ALLOWED_EMAIL_DOMAINS` | Comma-separated email domains admitted at sign-in. Empty means no opinion. Exact, no wildcards. |
 | `OPENBOT_ORGANIZATION_AUTH_URL` | An OpenBot deployment that verifies employee identity and roles. Decides sign-in ahead of `OPENBOT_SINGLE_USER`. |

@@ -77,6 +77,25 @@ export type DeploymentCapabilities = {
    */
   midTurnMessages?: boolean;
   /**
+   * Whether an event from an app can wake a Bot's proactive check (the Event wake-ups operations).
+   * Absent from a server older than it, where a check looks only on its schedule, and a Bot's
+   * Proactivity tab offers no Wakes when.
+   */
+  eventWakeUps?: boolean;
+  /**
+   * Whether the audit trail's list and export take `search`, so the Activity page's search box asks
+   * the server over the whole trail and Export CSV holds what the table shows. Absent from a server
+   * older than it, which ignores `search`: there the box narrows only the rows already loaded.
+   */
+  auditSearch?: boolean;
+  /**
+   * Whether the server narrows the audit trail by outcome, by what started each event and to events
+   * about no Bot (`outcome`, `startedBy`, `noBot`), so the personal edition's Activity asks it for its
+   * Outcome, Bot and Started by filters and Export CSV holds what the table shows. Absent from a
+   * server older than them, which ignores them: there those filters narrow only the rows loaded.
+   */
+  auditFacets?: boolean;
+  /**
    * The artifacts host's origin (`https://artifacts.open.bot`), where an artifact's link opens, or
    * undefined where there is none or the server is older than it. A link to an artifact there opens
    * in the app instead (lib/artifacts/artifact-links.ts), where the person is already signed in.
@@ -170,7 +189,23 @@ export type DeploymentCapabilities = {
    * doesn't say, which refuses it: the composer offers no Bot to switch to there.
    */
   conversationBotChange?: boolean;
+  /**
+   * Whether a conversation search can leave out its Bots' names (`match=words` on
+   * listConversations), so the Bots search lists the conversations that match by their own words
+   * beside the Bots. False from a server that doesn't say: there the Bots search finds Bots alone.
+   */
+  conversationSearchWords?: boolean;
+  /**
+   * The event sources whose events this OpenBot matches to a goal's subscriptions
+   * (`goalEventSources`): all New routine offers under "When something happens", and the ones a
+   * goal's Events say start it. A server that doesn't say matches GitHub's alone, as every server
+   * before it did.
+   */
+  goalEventSources?: readonly string[];
 };
+
+/** What a server too old to say `goalEventSources` matches to a goal's subscriptions: GitHub's events. */
+export const GOAL_EVENT_SOURCES_BEFORE: readonly string[] = ["github"];
 
 /**
  * Whether this page shows the OpenBot on this computer inside OpenBot Desktop. There a request is admitted by the
@@ -491,10 +526,19 @@ export function deploymentCapabilitiesQueryOptions() {
         windowConnections: body.windowConnections === true,
         hostTokenApps: body.hostTokenApps === true,
         midTurnMessages: body.midTurnMessages === true,
+        eventWakeUps: body.eventWakeUps === true,
+        auditSearch: body.auditSearch === true,
+        auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,
+        conversationSearchWords: body.conversationSearchWords === true,
+        goalEventSources: Array.isArray(body.goalEventSources)
+          ? body.goalEventSources.filter(
+              (source): source is string => typeof source === "string",
+            )
+          : GOAL_EVENT_SOURCES_BEFORE,
         ...originOf(body.artifactsUrl),
       };
     },
@@ -596,6 +640,18 @@ export function useOffersBugReports(
 }
 
 /**
+ * The event sources this OpenBot matches to a goal's subscriptions (`goalEventSources`). Undefined
+ * while the answer is on its way, so nothing is offered, or called broken, before it is known.
+ */
+export function useGoalEventSources(): readonly string[] | undefined {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  if (capabilities.isError) return GOAL_EVENT_SOURCES_BEFORE;
+  return capabilities.data
+    ? (capabilities.data.goalEventSources ?? GOAL_EVENT_SOURCES_BEFORE)
+    : undefined;
+}
+
+/**
  * Whether a conversation's Bot can be changed here: true only once the server has said so. False
  * while the answer is on its way and from a server that doesn't say, which refuses it.
  */
@@ -605,12 +661,31 @@ export function useChangesConversationBots(): boolean {
 }
 
 /**
+ * Whether the Bots search also finds conversations by their own words: true only once the server
+ * has said so. False while the answer is on its way and from a server that doesn't say, where the
+ * Bots search finds Bots alone, as before.
+ */
+export function useConversationSearchWords(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.conversationSearchWords === true;
+}
+
+/**
  * Whether a message typed while a Bot works is handed to it for its next step: true only once the
  * server has said so. Until then, and from a server that doesn't, it waits for the turn to end.
  */
 export function useMidTurnMessages(): boolean {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   return capabilities.data?.midTurnMessages === true;
+}
+
+/**
+ * Whether app events can wake a Bot's proactive check here: true only once the server has said so,
+ * so an older server is never asked for wake-ups it doesn't have.
+ */
+export function useEventWakeUps(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.eventWakeUps === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

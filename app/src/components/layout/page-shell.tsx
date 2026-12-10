@@ -6,7 +6,13 @@ import {
 } from "@tanstack/react-router";
 import type * as React from "react";
 import { IconChevronLeft, IconPlus } from "@/components/icons";
-import { useBackTo } from "@/lib/history-trail";
+import { useConversationBackLabel } from "@/lib/channels/conversation-name";
+import {
+  isOutsideApp,
+  tabCameFrom,
+  useBackTo,
+  useOpenedFrom,
+} from "@/lib/history-trail";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -42,7 +48,7 @@ export function PageShell({
   media,
   title,
   width = "prose",
-  backButton,
+  backButton: ownBackButton,
 }: {
   /** Sits on the title's baseline. For the page's one primary verb, if it has one. */
   action?: React.ReactNode;
@@ -65,6 +71,7 @@ export function PageShell({
 }) {
   // `wide` is the prose column made wider: its class comes after the column's own, and wins.
   const className = width === "wide" ? cn(WIDE_COLUMN, given) : given;
+  const backButton = useBackToOpener(useBackToTab(ownBackButton));
   /*
    * The bar carries the toggle and the Back link, and is drawn when it has at least one of them.
    * The screens with a Back link already drew exactly this bar, so for them nothing changes; what
@@ -171,6 +178,48 @@ export function PageShell({
   );
 }
 
+type BackButton = {
+  linkProps: LinkProps;
+  label: string;
+  disabled?: boolean;
+};
+
+/**
+ * A Back to one tab of a page drawn as tabs (a Bot's, the Chief of Staff's) goes to the tab the
+ * screen was opened from, keeping its own label: from a Bot's Settings tab, a Bot's Skills goes back
+ * to Settings, not to Overview, the tab its Back names. See `tabCameFrom` in lib/history-trail.ts,
+ * which says why. Through the history when that tab is the step before, as every Back here does
+ * (`useBackTo`), so it comes back as it was left; opened from anywhere else, the tab it names.
+ */
+function useBackToTab(own: BackButton | undefined): BackButton | undefined {
+  const router = useRouter({ warn: false });
+  if (!router || !own || own.disabled) return own;
+  const ownPath = router.buildLocation(own.linkProps as never).pathname;
+  const cameFrom = tabCameFrom(router, ownPath);
+  if (!cameFrom || cameFrom === ownPath) return own;
+  return { ...own, linkProps: { to: cameFrom } as unknown as LinkProps };
+}
+
+/**
+ * A page opened from inside a conversation goes back to it: its Back bar names the conversation
+ * and returns there, in place of the page's own parent (Apps, Skills, Setup) or of no Back at all
+ * (a Bot's page, Memory). See `useOpenedFrom` in lib/history-trail.ts, which says why. A page whose
+ * own Back already goes to that conversation keeps it, with whatever place in it it names.
+ * Settings and Admin keep theirs: their Back to app already goes back to the conversation.
+ */
+function useBackToOpener(own: BackButton | undefined): BackButton | undefined {
+  const router = useRouter({ warn: false });
+  const opener = useOpenedFrom();
+  const label = useConversationBackLabel(opener);
+  const here = router?.state.location.pathname ?? "";
+  if (!opener || !label || own?.disabled || isOutsideApp(here)) return own;
+  const ownPath = own
+    ? router?.buildLocation(own.linkProps as never).pathname
+    : undefined;
+  if (ownPath === opener) return own;
+  return { label, linkProps: { to: opener } as unknown as LinkProps };
+}
+
 /**
  * A list page's main add action, for `PageShell`'s `action`: one filled button with a plus and a
  * short label ("New Bot", "Add fact"). Drawn here, once, so every list page draws it the same way:
@@ -208,4 +257,5 @@ export {
   PageIntro,
   PageRows,
   PageSection,
+  WHOLE_ROWS,
 } from "./page-parts";

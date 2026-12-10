@@ -19,10 +19,12 @@ import {
  *   ?surface=transcript   the reply in a conversation, as a person sees it
  *   ?surface=ours         the reply's markdown with OpenBot's table
  *   ?surface=streamdown   the same markdown with Streamdown's own table, to compare the look with,
- *                         its body cells set at the top of their row as OpenBot's are
+ *                         drawn in OpenBot's look by the styles a conversation's reply once laid
+ *                         over it (`OPENBOT_LOOK`), which now live in OpenBot's table itself
  *   ?surface=gallery      the markdown in a card's text, as a Bot's card draws it
  *   ?surface=a2ui         the markdown in an interface a Bot generates
  *   ?reply=wrapping       a table with one cell that wraps to many lines, rather than links
+ *   ?reply=app-links      a table with a link to a page of the app (`/routines`) and a full address
  *   ?theme=dark           the dark theme
  */
 const params = new URLSearchParams(location.search);
@@ -50,15 +52,54 @@ const WRAPPING = [
   "| Fabrikam | 12 | Linus Pauling |",
 ].join("\n");
 
-const REPLY = params.get("reply") === "wrapping" ? WRAPPING : LINKS;
+/** A link to a page of the app beside the same page's full address on OpenBot Cloud. */
+const APP_LINKS = [
+  "Here are your routines.",
+  "",
+  "| Where | Link |",
+  "|---|---|",
+  "| In the app | [Routines](/routines) |",
+  "| On the web | [Routines on the web](https://my.open.bot/routines) |",
+  "| Plain | no link here |",
+].join("\n");
+
+const REPLY =
+  params.get("reply") === "wrapping"
+    ? WRAPPING
+    : params.get("reply") === "app-links"
+      ? APP_LINKS
+      : LINKS;
 
 const messages: Message[] = [
   { id: "u1", role: "user", content: "A table, please." },
   { id: "a1", role: "assistant", content: REPLY },
 ];
 
-/** Streamdown's own table: every component of ours but the table. */
-const { table: _ours, ...withoutTable } = markdownComponents;
+/** Streamdown's own table: every component of ours but the table and its heading row. */
+const { table: _ours, thead: _oursHead, ...withoutTable } = markdownComponents;
+
+/*
+ * OpenBot's look, laid over Streamdown's table as a conversation's reply used to lay it (styles.css,
+ * `[data-reply-prose]`, before the look moved into lib/markdown-table.tsx): no box, no fill, flush
+ * edges, figures in even widths, headings that wrap, cells at the top of their row, and full screen a
+ * line under the heading row as the table has inline, on the view's own ground so the rows scroll
+ * under it. Inline and full screen, so the comparison finds any other difference.
+ */
+const OPENBOT_LOOK = `
+  [data-streamdown="table-wrapper"] { min-width: 0; gap: 0; border: 0; background: transparent; padding: 0; }
+  [data-streamdown="table-wrapper"] > div:has(> table) { border: 0; border-radius: 0; background: transparent; }
+  [data-streamdown="table-header"] { background: transparent; }
+  [data-streamdown="table-fullscreen"] [data-streamdown="table-header"] { border-bottom: 1px solid var(--color-border); }
+  [data-streamdown="table-fullscreen"] [data-streamdown="table-header"] th { background: var(--background); background-clip: padding-box; }
+  [data-streamdown="table"] { font-variant-numeric: tabular-nums; border: 0; }
+  [data-streamdown="table"] :is(th, td):first-child { padding-inline-start: 0; }
+  [data-streamdown="table"] :is(th, td):last-child { padding-inline-end: 0; }
+  [data-streamdown="table"] th { white-space: normal; vertical-align: bottom; }
+  [data-streamdown="table-wrapper"]:not([data-streamdown="table-fullscreen"] *) > div:has(> table) th { padding-block-start: 0.125rem; }
+  :is([data-streamdown="table-wrapper"], [data-streamdown="table-fullscreen"]) button:has(> svg) { display: inline-grid; min-width: 1.75rem; min-height: 1.75rem; place-items: center; }
+  :is([data-streamdown="table-wrapper"], [data-streamdown="table-fullscreen"]) button { border-radius: var(--radius-md); }
+  td { vertical-align: top; }
+`;
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
@@ -69,11 +110,7 @@ function Surface() {
     return <ChatTranscript messages={messages} restoring={false} />;
   return (
     <div className="mx-auto w-full max-w-xl p-4 text-sm">
-      {surface === "streamdown" ? (
-        // OpenBot's one change from Streamdown's look (`CELLS_AT_TOP` in lib/markdown-table.tsx),
-        // made to Streamdown's table too, inline and full screen, so the comparison finds any other.
-        <style>{"td { vertical-align: top; }"}</style>
-      ) : null}
+      {surface === "streamdown" ? <style>{OPENBOT_LOOK}</style> : null}
       {surface === "gallery" ? (
         <GalleryMarkdown>{REPLY}</GalleryMarkdown>
       ) : surface === "a2ui" ? (

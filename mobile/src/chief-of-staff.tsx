@@ -1,20 +1,32 @@
 import { router } from "expo-router";
 import { Button } from "heroui-native/button";
-
+import { useState } from "react";
 import { View } from "react-native";
 import type { ChiefOfStaffCoveredBot } from "./api/generated/model";
 import { BotOrb, Row, Rows, Section, Text, Toggle } from "./components";
+import { statusFill } from "./components/status-tint";
 import { Badge } from "./gallery/frame";
 import { IconHierarchy2, IconRoute } from "./icons";
 import { MenuRow } from "./menu-row";
 import {
+  coversLine,
   offLine,
   ROUTES,
   routeLabel,
+  SCHEDULE_REACHES,
+  SCHEDULES,
+  scheduleLabel,
   showsProactivityOn,
   usedLine,
+  WHAT_IT_IS,
 } from "./proactivity";
 import { queries } from "./queries";
+import {
+  deviceTimeZone,
+  deviceZoneDiffers,
+  scheduleChoiceLabel,
+  zoneName,
+} from "./shared-copy/tool-name";
 import { useLoad } from "./use-load";
 
 /**
@@ -42,13 +54,50 @@ export function ChiefOfStaffSection() {
             error
               ? error
               : set
-                ? `Covers ${covered === 1 ? "1 Bot" : `${covered} Bots`}. Brings you what needs you each morning.`
-                : "One Bot that hears from all your Bots and brings you what needs you, each morning."
+                ? coversLine(covered, set.intervalMinutes)
+                : WHAT_IT_IS
           }
           onPress={() => router.push("/chief-of-staff")}
         />
       </Rows>
     </Section>
+  );
+}
+
+/**
+ * How often the Chief of Staff looks, picked from the platform's own menu as where a Bot reports is: the row says the
+ * current schedule, and pressing it opens the four choices.
+ */
+export function ScheduleRow({
+  minutes,
+  disabled,
+  onPick,
+}: {
+  minutes: number;
+  disabled?: boolean;
+  onPick: (minutes: number) => void;
+}) {
+  return (
+    <MenuRow
+      title="How often it looks"
+      description={`${scheduleLabel(minutes)}. ${SCHEDULE_REACHES}`}
+      menuTitle="How often it looks"
+      disabled={disabled}
+      groups={[
+        {
+          // The menu marks the default ("Every 4 hours (default)"), as the web app's list does.
+          choices: SCHEDULES.map((schedule) => ({
+            id: String(schedule.minutes),
+            title: scheduleChoiceLabel(schedule.minutes),
+            on: schedule.minutes === minutes,
+          })),
+        },
+      ]}
+      onPick={(id) => {
+        const picked = Number(id);
+        if (Number.isFinite(picked) && picked !== minutes) onPick(picked);
+      }}
+    />
   );
 }
 
@@ -62,7 +111,7 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
   return (
     <View
       accessibilityRole="alert"
-      className="gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5"
+      className={`gap-2 rounded-lg border border-warning/30 px-3 py-2.5 ${statusFill.warning}`}
     >
       <Text variant="label" className="text-sm">
         {said.title}
@@ -80,6 +129,57 @@ export function ProactivityOffNotice({ off }: { off: string | null }) {
           Notifications
         </Button>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * A phone on another zone asks; it never moves the person's zone. The server keeps the first device's zone and
+ * changes it only when the person does (as the web app's Morning brief row asks, and as Google Calendar and Outlook
+ * ask before changing an account's zone). Keep hides it while this screen is open.
+ */
+export function TimeZoneNotice({
+  kept,
+  disabled,
+  onUpdate,
+}: {
+  kept: string;
+  disabled: boolean;
+  onUpdate: (zone: string) => void;
+}) {
+  const [hidden, setHidden] = useState(false);
+  const device = deviceTimeZone();
+  if (!device || hidden || !deviceZoneDiffers(kept, device)) return null;
+  const here = zoneName(device);
+  return (
+    <View
+      accessibilityRole="alert"
+      className="gap-2 rounded-lg border border-border bg-card px-3 py-2.5"
+    >
+      <Text variant="label" className="text-sm">
+        {`This device is on ${here}.`}
+      </Text>
+      <Text tone="muted" className="text-sm leading-5">
+        {`Your morning brief and your Bots use ${zoneName(kept)}. Update them to ${here}?`}
+      </Text>
+      <View className="flex-row gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          isDisabled={disabled}
+          onPress={() => onUpdate(device)}
+        >
+          Update
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          isDisabled={disabled}
+          onPress={() => setHidden(true)}
+        >
+          Keep
+        </Button>
+      </View>
     </View>
   );
 }

@@ -13,7 +13,7 @@ services:
     # With no `networks:` anywhere, Compose puts every service on one network with DNS by service
     # name, so `agent-computer` could open `postgres:5432` and the credentials three lines below are
     # in this file. That is the audit trail, the policy store and the agent tables, reachable from
-    # the one container whose whole job is to run what a Bot asks for. `agent-computer/src/shell.ts`
+    # the one container whose whole job is to run what a Bot asks for. The computer
     # says it plainly: isolation is the container's job, a shell can reach whatever the container
     # can reach.
     #
@@ -181,7 +181,7 @@ services:
         required: false
     environment:
       # Both names, because `.env` carries `SERVER_PORT` for the host port, and the server refuses to
-      # start when the two disagree (`serverPort` in server/src/config.ts). Inside this container it
+      # start when the two disagree (`serverPort` in the server). Inside this container it
       # is always 3001; the host port is the mapping's business, below.
       PORT: "3001"
       SERVER_PORT: "3001"
@@ -191,6 +191,11 @@ services:
       # `development`, because unset is what a host server has, and libraries that look at this
       # treat the two alike.
       NODE_ENV: ""
+      # The release this server runs as. The image carries no release version (one image serves as
+      # any release of its commit), so whatever runs it says it: the release that was accepted when
+      # an update names one, else the tag the image was pulled by, as the Helm chart does. With
+      # neither, an image built by OpenBot's CI reports the release its source is.
+      OPENBOT_BUILD_VERSION: ${OPENBOT_BUILD_VERSION:-${OPENBOT_BACKEND_TAG:-}}
       # Every address below names a service on this network rather than the loopback port the host
       # server reaches it on.
       DATABASE_URL: postgres://openbot:openbot@postgres:5432/openbot
@@ -295,7 +300,7 @@ services:
       # below, so a host path here becomes the mount's. Empty stays empty: no sign-in, no file.
       OPENBOT_MODEL_OAUTH_FILE: ${OPENBOT_MODEL_OAUTH_FILE:+/openbot/model-oauth.json}
       # The secret local Intelligence's Learning agent sends when it asks the person's Claude or
-      # ChatGPT plan for a step (server/src/learning/model-endpoint.ts). OpenBot Desktop mints it
+      # ChatGPT plan for a step (the server). OpenBot Desktop mints it
       # once per installation and gives it to this service and that agent alone.
       OPENBOT_LEARNING_MODEL_TOKEN: ${LEARNING_MODEL_TOKEN:-}
       # The AI connection, which the person changes inside the app with no restart. The server keeps

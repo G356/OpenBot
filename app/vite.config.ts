@@ -394,17 +394,17 @@ export default defineConfig({
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
+    /*
+     * ONE AG-UI IN THE PAGE. Since 1.0.3 @ag-ui/client takes zod as a peer, and @copilotkit/core
+     * depends on zod 3 where the app is on zod 4, so the install holds a copy of AG-UI for each and
+     * the page would carry both, one for CopilotKit's core and one for the rest of react-core. Every
+     * import of AG-UI is the app's own (`@ag-ui/client` in package.json, the version react-core
+     * ships), as tsconfig.json types it.
+     */
+    dedupe: ["@ag-ui/client", "@ag-ui/core"],
   },
-  /*
-   * The release this build is made for, which an error report from the app carries
-   * (lib/error-reporting.tsx). An image built for a release sets OPENBOT_BUILD_VERSION; any other
-   * build leaves it empty, and the report then says no version.
-   */
-  define: {
-    __OPENBOT_APP_VERSION__: JSON.stringify(
-      process.env.OPENBOT_BUILD_VERSION ?? "",
-    ),
-  },
+  // No release version is built in: one build serves as any release, and the page reads the
+  // release from the server that serves it (appVersion in lib/error-details.ts).
   server: serving,
   preview: serving,
   build: {

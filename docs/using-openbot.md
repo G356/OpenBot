@@ -1,7 +1,7 @@
 # Using OpenBot
 
 The everyday things: starting a conversation, finding a Bot or a conversation, writing to a Bot while it works, opening the canvas
-again and making it wider, signing a Bot in to a site, waking your Windows computer, moving around, reporting a bug, bringing your history over, and deleting your account. What a
+again and making it wider, signing a Bot in to a site, getting and waking your Windows computer, moving around, reporting a bug, bringing your history over, and deleting your account. What a
 Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works.md).
 
 ## Home
@@ -84,6 +84,32 @@ built in or connected.
 To carry on, reply in the conversation: say what to try differently, or ask the Bot to carry on. Your
 reply starts a new turn. A routine or a task that nobody is watching pauses at its limit and asks you
 instead; see [When a run nobody is watching pauses](#when-a-run-nobody-is-watching-pauses).
+
+## When a Bot checks what it's about to send
+
+Before a Bot sends or saves something for people, such as an email or a draft, a message, a page, a
+document, a sheet or an invitation, OpenBot checks what it cites against what the Bot read in the
+conversation. This works the same for every Bot, built in or connected.
+
+It checks:
+
+- links and ids, such as an email thread, a meeting recording or a deal;
+- email addresses;
+- a person quoted as saying or asking something;
+- a time in a recorded call, which has to fall inside a call the Bot read and before its end;
+- an amount written against a record in a table, such as a deal's value, which has to match what the
+  app says for that record. Totals and averages the Bot worked out are fine.
+
+A source is anything the Bot read: an app's answer, a helper's answer, something it read back, your
+own messages and its instructions. What the Bot wrote itself, such as a file on its computer or a
+draft it saved earlier, is not a source.
+
+If something came from nothing the Bot read, or from a lookup that came back not found, that one step
+is held. Nothing is sent or saved. The step shows as held for a check, not as an error. The Bot is told
+which items, reads them back or takes them out, and carries on. If it makes the same step again with
+the same items, the step goes through, so the check never stops something you asked for.
+
+To find out where something in a draft came from, ask the Bot.
 
 ## When a run nobody is watching pauses
 
@@ -296,6 +322,26 @@ for other people keep going.
 You can also ask a Bot: "Stop the invoice job you gave Research Helper." It names the task and the
 Bot doing it, and waits for you to allow it. In a routine or a goal nobody is watching, it asks you
 on the card instead of stopping it by itself.
+
+## Get a Windows computer
+
+A Windows computer is one person's own: their Bots work on it, and they can watch, take over and
+record on it from their **Windows computer** page. Nothing is created without someone asking for it.
+
+- **An admin creates it for you,** from **Admin**, **People**. That is how it works unless your
+  organization has turned on **People make their own Windows computer**.
+- **You create it yourself,** where your organization has turned that on. Open your **Windows
+  computer** page and press **Create my Windows computer**, or ask a Bot: "Create my Windows
+  computer." The Bot shows what it will create and waits for you to approve it. Either way the page
+  shows **Starting your Windows computer** while OpenBot creates it, which takes a few minutes.
+- **You connect one you already have** by pressing **Make a code** on the same page and giving the
+  code to OpenBot on that computer.
+
+An admin turns **People make their own Windows computer** on or off under **Admin**, **Computers**,
+**Windows computers**. Off, only admins create them; Windows computers already created stay.
+
+Where your OpenBot doesn't create Windows computers (nobody can create one there, admins included),
+connect your own with **Make a code**.
 
 ## When your Windows computer is asleep
 

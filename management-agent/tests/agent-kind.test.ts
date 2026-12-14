@@ -57,6 +57,7 @@ import {
 } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -308,7 +309,33 @@ function failsOnItsOwn(source: string) {
     writeFileSync(file, template.replace(/^spec:$/m, `spec:\n${deadline}`));
   else
     throw new Error(`${file} has no top-level "spec:" to add a deadline under`);
+  // From 1.2.22 a first install runs the charts' generated-secrets hook on OpenBot's image before
+  // anything else, so a broken build's first install stops there, at the hook Job's own deadline
+  // (600 s in a real release). The same deadline as the server's, so the case stays inside its time:
+  // at 600 s the first install alone ran the test past its 15 minutes (CI, 2026-12-14).
+  for (const hook of GENERATED_SECRETS_HOOKS) {
+    const path = join(source, hook);
+    if (!existsSync(path)) continue;
+    const job = readFileSync(path, "utf8");
+    if (!HOOK_DEADLINE.test(job))
+      throw new Error(`${path} declares no activeDeadlineSeconds to shorten`);
+    writeFileSync(
+      path,
+      job.replace(
+        HOOK_DEADLINE,
+        `$1activeDeadlineSeconds: ${BROKEN_PROGRESS_DEADLINE_SECONDS}`,
+      ),
+    );
+  }
 }
+
+/** The generated-secrets hook Jobs (from 1.2.22), inside a bundle chart. */
+const GENERATED_SECRETS_HOOKS = [
+  "openbot-bundle/templates/generated-secrets-job.yaml",
+  "openbot-bundle/charts/openbot/templates/generated-secrets-job.yaml",
+];
+/** A hook Job's own deadline. */
+const HOOK_DEADLINE = /^(\s+)activeDeadlineSeconds: \d+$/m;
 
 /**
  * Whether `build`'s chart declares the server's progress deadline itself. An upgrade back to it from
@@ -699,6 +726,7 @@ const releaseHistory = () =>
   ) as {
     revision: number;
     chart: string;
+    status: string;
   }[];
 /** The reason Kubernetes gives for the server Deployment's progress: ProgressDeadlineExceeded once it
  * stalled. */
@@ -717,6 +745,74 @@ const serverProgress = () =>
     "-l",
     "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
   ).items[0]?.status?.conditions?.find((c) => c.type === "Progressing")?.reason;
+/**
+ * A credential of the product, base64 as the API holds it, read from where one of its own
+ * workloads reads it: the Secret and key its containers name for `env` (`valueFrom.secretKeyRef`).
+ * Never a Secret's name or label written here: the charts move credentials between Secrets (1.2.22
+ * moved the generated ones into the generated-secrets hook's), and each release's workloads say where
+ * it keeps them. Undefined when the workload reads `env` from no Secret.
+ */
+function workloadSecret(kind: string, name: string, env: string) {
+  const workload = json<{
+    spec: {
+      template: {
+        spec: {
+          containers: {
+            env?: {
+              name: string;
+              valueFrom?: { secretKeyRef?: { name: string; key: string } };
+            }[];
+          }[];
+        };
+      };
+    };
+  }>("-n", PRODUCT, "get", kind, name);
+  const ref = workload.spec.template.spec.containers
+    .flatMap((container) => container.env ?? [])
+    .find((variable) => variable.name === env)?.valueFrom?.secretKeyRef;
+  if (!ref) return undefined;
+  return json<{ data?: Record<string, string> }>(
+    "-n",
+    PRODUCT,
+    "get",
+    "secret",
+    ref.name,
+  ).data?.[ref.key];
+}
+
+/** The charts' generated-secrets hook (`ensure-secrets`), which runs before every install from 1.2.22. */
+const GENERATED_SECRETS = "app.kubernetes.io/component=generated-secrets";
+/**
+ * Where a first install of a build whose image no registry has stopped, either point the product
+ * fails at: "hook" when the charts' generated-secrets hook, which a first install runs on OpenBot's
+ * own image before anything else (from 1.2.22; there is no running server to borrow an image from),
+ * could not pull it; "server" when the server Deployment stalled (ProgressDeadlineExceeded), as every
+ * release before 1.2.22 did. Undefined when neither.
+ */
+const firstInstallStoppedAt = (): "hook" | "server" | undefined => {
+  if (serverProgress() === "ProgressDeadlineExceeded") return "server";
+  const jobs = json<{
+    items: { status?: { conditions?: { type: string; status: string }[] } }[];
+  }>("-n", PRODUCT, "get", "jobs", "-l", GENERATED_SECRETS);
+  const failed = jobs.items.some((job) =>
+    job.status?.conditions?.some(
+      (c) => c.type === "Failed" && c.status === "True",
+    ),
+  );
+  const pods = json<{
+    items: {
+      status?: {
+        containerStatuses?: { state?: { waiting?: { reason?: string } } }[];
+      };
+    }[];
+  }>("-n", PRODUCT, "get", "pods", "-l", GENERATED_SECRETS);
+  const pulling = pods.items.some((pod) =>
+    pod.status?.containerStatuses?.some((s) =>
+      /^(ErrImagePull|ImagePullBackOff)$/.test(s.state?.waiting?.reason ?? ""),
+    ),
+  );
+  return failed || pulling ? "hook" : undefined;
+};
 const productTimeout = (value: string) =>
   shAsync("helm", [
     "upgrade",
@@ -926,35 +1022,50 @@ run("management agent on a real cluster", () => {
       },
     );
     expect(failed.fromVersion).toBe("none");
-    // What ended it: Kubernetes marked the server stalled (ProgressDeadlineExceeded), as with a real
-    // release whose image is missing, and Helm stopped there instead of waiting out the product
-    // timeout (240 s of the run before).
-    expect(serverProgress()).toBe("ProgressDeadlineExceeded");
+    // What ended it, at either point a real release whose image is missing fails a first install:
+    // the generated-secrets hook could not pull OpenBot's image (releases from 1.2.22), or
+    // Kubernetes marked the server stalled (ProgressDeadlineExceeded), and Helm stopped there. What
+    // carries the state is the recovery-required above; this only says the image was the cause.
+    const stoppedAt = firstInstallStoppedAt();
+    expect(stoppedAt).toBeDefined();
     await until(
       "recovery-required in the heartbeat",
       () => latest()?.upgrade.state === "recovery-required",
     );
-    // Left as it failed: Flux on the failed chart and the release's server in the namespace, but no
-    // server that answers /release, and no release accepted.
+    // Left as it failed: Flux on the failed chart, no server that answers /release, and no release
+    // accepted. The release's server is in the namespace when it was the server that stalled, and
+    // none is when the hook stopped the install before any object was made.
     expect(pinned()).toBe(broken.digest);
-    expect(
-      kubectl(
-        "-n",
-        PRODUCT,
-        "get",
-        "deployment",
-        "-l",
-        "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
-        "-o",
-        "name",
-      ).trim(),
-    ).not.toBe("");
+    const servers = kubectl(
+      "-n",
+      PRODUCT,
+      "get",
+      "deployment",
+      "-l",
+      "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
+      "-o",
+      "name",
+    ).trim();
+    expect([stoppedAt, servers !== ""]).toEqual([
+      stoppedAt,
+      stoppedAt === "server",
+    ]);
     expect(
       JSON.parse(agentState()["state.json"] ?? "{}").accepted ?? null,
     ).toBeNull();
+    // With nothing to retry it, the failure stays for a person to see: Flux tried the failed chart
+    // once (changing the HelmRelease while it still named that chart made helm-controller try it
+    // again: CI, 2026-12-12, a second failed revision, 347 s), and that failed revision and the
+    // HelmRelease on it are still there. The agent uninstalls only right before it installs again.
+    const failedHistory = () =>
+      releaseHistory().map((entry) => [
+        entry.chart.includes("-broken"),
+        entry.status,
+      ]);
+    expect(failedHistory()).toEqual([[true, "failed"]]);
 
     // A person clears it and the desired version moves to the real first build. Outside the window
-    // the agent says it waits for it, and leaves Flux where it is.
+    // the agent says it waits for it, and leaves Flux and the failed release where they are.
     clearJournal();
     await desire(from);
     await until("waiting for the window to install the first build", () => {
@@ -965,6 +1076,7 @@ run("management agent on a real cluster", () => {
       );
     });
     expect(pinned()).toBe(broken.digest);
+    expect(failedHistory()).toEqual([[true, "failed"]]);
 
     // Inside the window it installs that build, with no backup, and /release reports it.
     service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
@@ -1003,11 +1115,13 @@ run("management agent on a real cluster", () => {
       MISSING_IMAGE,
     );
     expect(service.refused).toEqual([]);
-    // Flux tried the failed chart once. Changing the HelmRelease while it still named that chart
-    // made helm-controller try it again (CI, 2026-12-12: a second failed revision, 347 s).
-    expect(
-      releaseHistory().filter((entry) => entry.chart.includes("-broken")),
-    ).toHaveLength(1);
+    // The failed first install was uninstalled right before the retry, so the build went on as an
+    // install: an upgrade of it would have run the chart's pre-upgrade hooks against objects that
+    // did not exist yet (1.2.22's database-setup hook waited for a server made only after it, and
+    // this retry never finished). No revision of the failed chart is left, and the build's is the
+    // first.
+    expect(failedHistory().filter(([broken]) => broken)).toEqual([]);
+    expect(releaseHistory()[0]?.revision).toBe(1);
 
     // A person raises the product timeout now the install is up: a plain `helm upgrade` of the
     // agent's chart. The agent's self-upgrade keeps it (the token test checks).
@@ -1042,20 +1156,15 @@ run("management agent on a real cluster", () => {
   });
 
   test("waits outside the window and leaves Flux where it is", async () => {
-    // Now the bundle's database exists: hand its URL to the backup Job.
-    const secrets = json<{
-      items: { metadata: { name: string }; data?: Record<string, string> }[];
-    }>(
-      "-n",
-      PRODUCT,
-      "get",
-      "secrets",
-      "-l",
-      "app.kubernetes.io/component=openbot-database",
-    ).items;
-    const encoded = secrets
-      .map((item) => item.data?.["database-url"])
-      .find(Boolean);
+    // Now the bundle's database exists: hand its URL to the backup Job. Read where the release's own
+    // server reads it, never by a Secret's name or label: from 1.2.22 the generated credentials live
+    // in Secrets the charts' generated-secrets hook makes, labelled as its own, and the label this
+    // read went by before found nothing.
+    const encoded = workloadSecret(
+      "deployment",
+      "openbot-server",
+      "DATABASE_URL",
+    );
     expect(encoded).toBeTruthy();
     // As the bundle writes it: the short Service name, which the backup Job in the agent's
     // namespace cannot resolve. The first backup fails on it, on purpose.
@@ -1072,13 +1181,11 @@ run("management agent on a real cluster", () => {
     // What a working backup needs: the full Service name, and a role that bypasses row-level
     // security. OpenBot's tables FORCE it, so pg_dump as the owner refuses; the server's
     // superuser does not.
-    const admin = json<{ data: Record<string, string> }>(
-      "-n",
-      PRODUCT,
-      "get",
-      "secret",
+    const admin = workloadSecret(
+      "statefulset",
       "openbot-postgresql",
-    ).data["postgres-password"];
+      "POSTGRES_PASSWORD",
+    );
     const database = new URL(
       Buffer.from(encoded ?? "", "base64").toString("utf8"),
     ).pathname.slice(1);
@@ -1624,6 +1731,12 @@ run("management agent on a real cluster", () => {
     // tried again on the way.
     expect(backups()).toHaveLength(backupsBefore + 1);
     expect(brokenAttempts()).toHaveLength(1);
+    // A failed upgrade of a working install is never uninstalled: the revisions before it are still
+    // in Helm's history (Flux.uninstallNeverDeployed touches only a release that never once
+    // deployed; Flux keeps the last few revisions, so at least one).
+    expect(
+      history().filter((entry) => entry.revision <= revisionBefore).length,
+    ).toBeGreaterThan(0);
 
     const release = json<{
       status: {

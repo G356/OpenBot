@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { NO_STAND_IN_CLAUSE } from "./asking-rule";
 import { readGuide } from "./bot-guides";
 import {
+  ANSWER_SHAPES,
   ASKING_GUIDANCE,
   BROUGHT_BOT_ASKING_GUIDANCE,
   COMPONENT_GUIDANCE,
@@ -17,6 +18,7 @@ import {
   REPLY_GUIDANCE,
   runModeGuidance,
   subagentsGuidance,
+  textAnswersGuidance,
   workingGuidance,
 } from "./bot-prompt";
 
@@ -32,11 +34,13 @@ const COMPUTER_GUIDE = readGuide("computer", { computer: true }).text;
 const flat = (text: string) => text.toLowerCase().replace(/\s+/g, " ");
 
 /**
- * When a Bot draws a component: the principle, once, for every Bot, and no list of cases.
+ * When a Bot draws a component: drawing is the default for an answer with a shape, once, for every
+ * Bot, with the rules that keep it from overdrawing and the person's way to switch it off.
  *
- * It first listed a case per kind of answer and ordinary answers became cards; then it said
- * Markdown by default, and the default model wrote a comparison of three options out in text in two
- * runs of three. What a component is for is said on its own tool; the rule says only when to draw.
+ * It first listed a case per kind of answer with nothing to hold it back, and ordinary answers became
+ * cards; then it said Markdown by default, and the default model wrote a comparison out in text; then
+ * "draw when clearer, otherwise text", and GPT-5.6 Terra wrote a to-do list out in text in three runs
+ * of four. David chose the flip on 14 Dec 2026: the shapes, drawn by default, with the guards.
  */
 describe("when a Bot draws a component", () => {
   const builtIn = workingGuidance({ untrusted: "Untrusted." }).join("\n\n");
@@ -61,47 +65,126 @@ describe("when a Bot draws a component", () => {
     },
   );
 
-  test("says the principle: draw when it makes the answer clearer or more useful, text otherwise", () => {
-    const [principle] = COMPONENT_GUIDANCE.split("\n\n");
-    expect(flat(principle ?? "")).toContain(
-      "would make the answer clearer or more useful than text, draw it, without waiting to be asked; otherwise answer in text.",
+  test("draws an answer with a shape by default, and keeps text for what is only words", () => {
+    const [first] = COMPONENT_GUIDANCE.split("\n\n");
+    const lines = (first ?? "").split("\n");
+    // The default comes first, and it is to draw.
+    expect(flat(lines[0] ?? "")).toStartWith(
+      "draw an answer that has a shape with a component or interface from your tools, without waiting to be asked.",
     );
-    // Neither of the defaults it has swung between.
-    for (const swing of [
-      "by default",
-      "materially",
-      "explicitly asks",
-      "when in doubt",
-      "whenever an answer has structure",
-    ])
-      expect(flat(COMPONENT_GUIDANCE)).not.toContain(swing);
+    // Every shape is its own line, in the order the shape table gives them.
+    expect(lines.slice(1)).toEqual(ANSWER_SHAPES.map((shape) => `- ${shape}`));
+    expect(ANSWER_SHAPES).toHaveLength(10);
+    // Each shape names what to draw for it, after a colon.
+    for (const shape of ANSWER_SHAPES) expect(shape).toMatch(/^[^:]+: .+$/);
+    // How-to instructions are text (Stanford, arxiv 2508.19227: chat wins on easy how-to questions);
+    // a checklist is for tasks someone ticks off (14 Dec 2026).
+    expect(flat(lines[0] ?? "")).toContain("step-by-step how-to instructions");
+    expect(ANSWER_SHAPES).toContain("tasks someone ticks off: a checklist");
+    expect(ANSWER_SHAPES.join(" ")).not.toContain("how to set something up");
+    // Advice about a decision stays text even when it names two options; a choice card is for
+    // concrete items the person picks from (14 Dec 2026: "raise now or wait?" was drawn).
+    expect(flat(lines[0] ?? "")).toContain(
+      "even when the question names two options",
+    );
+    expect(ANSWER_SHAPES.join(" ")).toContain(
+      "concrete items the person picks from to act on",
+    );
+    // Details the Bot needs are a form, not questions in text (14 Dec 2026: an expense claim's dates
+    // and purpose were asked for in text).
+    expect(ANSWER_SHAPES.join(" ")).toContain(
+      "a small form with a field for each, not questions in text",
+    );
+    // Not the old default, which put the burden of proof on drawing.
+    expect(flat(COMPONENT_GUIDANCE)).not.toContain(
+      "clearer or more useful than text",
+    );
+    expect(flat(COMPONENT_GUIDANCE)).not.toContain("otherwise answer in text");
   });
 
-  test("lists no cases: no kind of answer, no component, no example", () => {
+  test("holds drawing back: one piece, no card around a plain answer, none on small talk", () => {
     const said = flat(COMPONENT_GUIDANCE);
-    for (const kind of [
-      "chart",
-      "table",
-      "checklist",
-      "record card",
-      "notice",
-      "choice",
-      "comparison",
-      "a plan",
-      "a list",
-      "trend",
-      "email",
-      "explanation",
-      "such as",
-      "for example",
-      "e.g.",
-    ])
-      expect(said).not.toContain(kind);
+    expect(said).toContain("one piece per reply, the smallest that fits");
+    // A size and the forms a repeat takes, not "do not repeat": Sonnet 5.5 wrote a drawn table's
+    // rows out again as a list in 28 of 94 drawn runs under that (14 Dec 2026).
+    expect(said).toContain(
+      "your words beside it are one or two sentences, the takeaway: never a list, table or figures it already shows",
+    );
+    expect(said).toContain("put no card around a plain answer");
+    expect(said).toContain("do not draw for small talk");
+    expect(said).toContain("draw only with what your tools on this turn offer");
+  });
+
+  test("answers in text once the person asks for it, and their own instructions override drawing", () => {
+    const said = flat(COMPONENT_GUIDANCE);
+    expect(said).toContain(
+      "when the person asks for text, or for no drawings, answer in text for the rest of the conversation",
+    );
+    expect(said).toContain(
+      "their own instructions asking for text override this rule",
+    );
+  });
+
+  test("names kinds of component, never a tool, and stays small", () => {
     // Tool names are camelCase or snake_case; the tools on a turn vary per Bot and grant.
     expect(COMPONENT_GUIDANCE).not.toMatch(/\b[a-z]+[A-Z]\w*\b|\b\w+_\w+\b/);
-    // A principle in a sentence or two, and the rule about drawing once: two short paragraphs.
-    expect(COMPONENT_GUIDANCE.split("\n\n")).toHaveLength(2);
-    expect(COMPONENT_GUIDANCE.length).toBeLessThan(600);
+    // Whether an answer is given here at all is the artifacts section's call.
+    expect(flat(COMPONENT_GUIDANCE)).not.toContain("artifact");
+    // Paid on every turn of every Bot.
+    expect(COMPONENT_GUIDANCE.length).toBeLessThan(2000);
+  });
+});
+
+/**
+ * Saving "answer in text" for always, for a run that holds the settings tool, keyed on the run's tools
+ * as the artifacts section is: the same words for a built-in Bot and a connected one, and nothing for
+ * a run that cannot make the change.
+ */
+describe("saving text answers to the person's own instructions", () => {
+  const SETTINGS = { name: "mcp__openbot-settings__update_my_settings" };
+  const sectionsOf = (sections: string[]) =>
+    sections.map((section) => /^<(\w+)>/.exec(section)?.[1]);
+
+  test.each([
+    ["as OpenBot settings' app tool", SETTINGS.name],
+    ["by its bare name", "update_my_settings"],
+  ])("a run that holds the settings tool %s is told to save it", (_, name) => {
+    const [section, ...rest] = textAnswersGuidance([{ name }]);
+    expect(rest).toEqual([]);
+    expect(section).toStartWith("<text_answers>\n");
+    // Named as the run holds it, so the Bot calls the tool it has.
+    expect(section).toContain(`with ${name},`);
+    expect(flat(section ?? "")).toContain("from now on");
+  });
+
+  test("a run without it is told nothing", () => {
+    expect(textAnswersGuidance([])).toEqual([]);
+    expect(
+      textAnswersGuidance([
+        { name: "mcp__openbot-settings__get_my_settings" },
+        { name: "update_my_settings_v2" },
+      ]),
+    ).toEqual([]);
+  });
+
+  test("a built-in Bot and a connected one are told it in the same words, after how to answer", () => {
+    const [builtIn, connected] = [false, true].map((brought) =>
+      workingGuidance({ brought, untrusted: "Untrusted.", tools: [SETTINGS] }),
+    );
+    for (const sections of [builtIn, connected]) {
+      const tags = sectionsOf(sections ?? []);
+      expect(tags.indexOf("text_answers")).toBe(
+        tags.indexOf("answer_format") + 1,
+      );
+    }
+    const textOf = (sections: string[] | undefined) =>
+      sections?.find((section) => section.startsWith("<text_answers>"));
+    expect(textOf(builtIn)).toBe(textAnswersGuidance([SETTINGS])[0]);
+    expect(textOf(connected)).toBe(textOf(builtIn));
+    // A connected Bot's standing role knows no tools: it is told this per run, beside the role.
+    expect(
+      sectionsOf(workingGuidance({ brought: true, untrusted: "Untrusted." })),
+    ).not.toContain("text_answers");
   });
 });
 
@@ -476,15 +559,20 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       "wait for what it returns before you decide, or say, that something cannot be done",
     );
     expect(said).toContain("a step the person declined stays declined");
+    // Looked for only where the change's own result says it may have gone through, not after every
+    // timeout (Claude Code adds no read-back; harness round, 14 Dec 2026).
     expect(said).toContain(
-      "never repeat a change only because you are not sure it went through",
+      "where a change's result says it may have gone through, look in the app before you redo it",
     );
-    expect(said).toContain(
-      "look in the app first and redo only what is missing",
-    );
+    expect(said).not.toContain("timed out or its outcome is unknown");
     expect(said).toContain(
       "say briefly what failed, what you tried and what you got done",
     );
+    // Claude Code's working rules.
+    expect(said).toContain("start with the simplest way that does the job");
+    expect(said).toContain("work out why before you change approach");
+    expect(said).toContain("one failure is not the end of a step");
+    expect(said).toContain("never give an estimate of how long");
   });
 
   test("nothing is made up in a call, and an empty search is tried another way", () => {
@@ -633,25 +721,19 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     );
   });
 
-  test("a claim needs a tool result, and finished work has been through one check, the way it will be used", () => {
+  test("a claim needs a tool result, with no separate check step after the work", () => {
     const said = flat(HOW_TO_WORK_GUIDANCE);
     expect(said).toContain(
       "say something is done, sent, saved or correct only when a tool result in this conversation showed it",
     );
     /*
-     * Parity round 4: Opus 5.5 shipped an ROI sheet that showed #DIV/0! on a half-filled row while
-     * its report said it never did (PX-25), with the read-back switched off for Opus 5 and later.
-     * Said as claude.ai says it to the same model: what finished work has been through, once, at
-     * the end, by trying it as it will be used.
+     * Harness round (14 Dec 2026): the closing check of every finished piece of work, an app change
+     * read back, was a step Claude Code's prompt does not add. PX-25 (an ROI sheet's #DIV/0! on a
+     * half-filled row, reported as never erroring) is still caught by the claim gate below: a claim
+     * about how work behaves needs a try of that case, or it is not made.
      */
-    expect(said).toContain(
-      "finished work has been through one check, at the end, the way it will be used: figures run, a document or page opened, a sheet tried with a blank and a half-filled row, an app change read back",
-    );
-    // Not a second read of what the change's own result already showed: on GPT-6.1 a Bot that
-    // posted a Slack message then searched for it, read the channel twice and fetched its link.
-    expect(said).toContain(
-      "unless its own result already shows what changed, such as a sent message with its link",
-    );
+    expect(said).not.toContain("finished work has been through one check");
+    expect(said).not.toContain("an app change read back");
     // A claim about how the work behaves, or an all, only, none or not found, stands only on a check
     // in this run that could have shown it false (parity round 3 on staging: "the sheet never shows
     // divide-by-zero errors" after testing only a full row; "the only customer call before this one"
@@ -673,14 +755,12 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).not.toContain("verify your work");
   });
 
-  test("the check of finished work is one text for every model and every Bot, never a general verify", () => {
+  test("no Bot is told a general verify or a closing check step", () => {
     const told = [false, true].map((brought) =>
       flat(workingGuidance({ brought, untrusted: "x" }).join(" ")),
     );
     for (const said of told) {
-      expect(
-        said.split("finished work has been through one check"),
-      ).toHaveLength(2);
+      expect(said).not.toContain("finished work has been through one check");
       // Anthropic's Opus 5 guide: instructions like these make it over-verify.
       for (const plea of [
         "double-check",
@@ -1067,7 +1147,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).not.toContain("try once more or another way");
     expect(said).toContain("change your approach, by the next route you have");
     expect(said).toContain(
-      "only after two or three genuinely different approaches to it have failed",
+      "only after two or three genuinely different approaches have failed",
     );
     expect(said).toContain(
       "deliver what was asked even when part of it is missing",
@@ -1123,13 +1203,12 @@ describe("how a Bot asks, and how an unattended run ends", () => {
         "the note ready to paste into the system you could not reach",
       );
       expect(said).toContain("with a link to it when it has one");
-      // A list that may be one page is read to its end or the range asked about, never asked about.
+      // A list the app says has more is read on, never asked about; no paging "until a page comes back
+      // short" on a guess (Claude Code reads on where a tool says there is more; 14 Dec 2026).
       expect(said).toContain(
-        "the same goes for a list that may be one page of more, from any app, search or site",
+        "the same goes for a list the app says has more (it gives a next page or cursor, or says there are more)",
       );
-      expect(said).toContain(
-        "until a page comes back short or empty or the whole range is covered",
-      );
+      expect(said).not.toContain("until a page comes back short");
       expect(said).toContain(
         "that is your work, never a question for the person",
       );

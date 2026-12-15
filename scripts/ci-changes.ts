@@ -237,7 +237,7 @@ const pythonHarness = matcher(
   "bun.lock",
 );
 
-/** The images the release publishes from this tree, one `component dockerfile` job each in ci.yml. */
+/** The images the release publishes from this tree, all built by ci.yml's `component dockerfiles`. */
 export const PUBLISHED_IMAGES = JSON.parse(
   readFileSync(
     join(import.meta.dir, "..", ".github", "published-images.json"),
@@ -245,7 +245,7 @@ export const PUBLISHED_IMAGES = JSON.parse(
   ),
 ) as string[];
 
-/** The harnesses ci.yml's `python-harness` matrix tests, one job each. */
+/** The harnesses ci.yml's `python harnesses` job tests, side by side (its HARNESSES). */
 export const PYTHON_HARNESSES = [
   "agent-crewai",
   "agent-claude-sdk",
@@ -317,10 +317,7 @@ export const CI_RULES: Rule[] = [
   },
   {
     output: "python_harness",
-    checks: [
-      ...PYTHON_HARNESSES.map((harness) => `python harness (${harness})`),
-      "compose config",
-    ],
+    checks: ["python harnesses", "compose config"],
     // Of the tests, only the harnesses' own: the suite's and the TypeScript engine's run elsewhere.
     reads: (path) =>
       (!isDocs(path) &&
@@ -341,10 +338,7 @@ export const CI_RULES: Rule[] = [
     // `full-ci`. main and the release's call always build them, to keep the images' build cache warm
     // (ci.yml).
     output: "components",
-    checks: [
-      "component list",
-      ...PUBLISHED_IMAGES.map((image) => `component dockerfile (${image})`),
-    ],
+    checks: ["component list", "component dockerfiles"],
     // Not the harnesses' tests: no Dockerfile copies one.
     reads: (path) =>
       (!isDocs(path) &&
@@ -355,6 +349,8 @@ export const CI_RULES: Rule[] = [
           "*/Dockerfile",
           ".dockerignore",
           ".github/published-images.json",
+          // The script that builds them.
+          "scripts/component-dockerfiles.sh",
         )(path)) ||
       ciInputs(path),
   },

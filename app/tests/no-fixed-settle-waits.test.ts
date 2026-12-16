@@ -60,7 +60,7 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   },
   "carry-on-carried-turn-browser.test.tsx": {
     most: 1,
-    why: "proves a queued Carry on goes once when the turn ends, and no second run follows",
+    why: "proves a queued Continue goes once when the turn ends, and no second run follows",
   },
   "chunk-recovery.test.tsx": {
     most: 1,
@@ -95,8 +95,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "lets three seconds of the access read's clock go by",
   },
   "desktop-window-sign-in.test.tsx": {
-    most: 2,
-    why: "polls the fake OpenBot for the installation report the page sends without waiting, then proves no second one follows",
+    most: 3,
+    why: "polls the fake OpenBot for the installation report the page sends without waiting, then proves no second one follows; and proves the window holds, not moving on, while Desktop has not answered window_signed_in",
   },
   "first-message-thinking.test.tsx": {
     most: 2,

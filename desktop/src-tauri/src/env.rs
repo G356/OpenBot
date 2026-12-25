@@ -931,6 +931,26 @@ pub fn compose(
             env.insert("BOT_PROVIDER".into(), "openai".into());
             env.insert("BOT_MODEL".into(), model.clone());
         }
+        ModelCredential::Compatible { model: name, .. }
+            if model.credential.is_kept_compatible() =>
+        {
+            /*
+             * Kept by OpenBot's server, with no address given: the endpoint now in use is the one
+             * set in OpenBot's Settings, which only the server holds. An address and key still here
+             * are an earlier endpoint's, one the person moved away from, so they are emptied (the
+             * key leaves the credential store too: `vault::remember_all`). Nothing can send to that
+             * endpoint again, and Desktop's AI screen never offers its address as the current one.
+             * The Bots reach models through the server's gateway either way (`ai_connection`).
+             */
+            for key in [
+                "OPENAI_API_KEY",
+                "OPENAI_BASE_URL",
+                "OPENAI_CONTAINER_BASE_URL",
+            ] {
+                env.insert(key.into(), String::new());
+            }
+            insert_if_given(&mut env, "BOT_MODEL", name);
+        }
         ModelCredential::Compatible {
             base_url,
             container_base_url,
@@ -1435,6 +1455,18 @@ pub enum ModelCredential {
         api_key: String,
         model: String,
     },
+}
+
+impl ModelCredential {
+    /**
+    A compatible endpoint that OpenBot's server keeps: the one last set in OpenBot's Settings, which
+    Start resumes with no address (`ChosenModel::into_credential_with`). Start empties the address
+    and key Desktop holds from an earlier endpoint, and the next Start resumes this one again from
+    what Settings recorded (`ai_connection::Settled`). Any other compatible choice has an address.
+    */
+    pub fn is_kept_compatible(&self) -> bool {
+        matches!(self, ModelCredential::Compatible { base_url, .. } if base_url.trim().is_empty())
+    }
 }
 
 /// What is sent as the key when the endpoint named needs none.
@@ -2068,6 +2100,29 @@ pub fn write(
     // copy would sit in the file forever, since `write` otherwise keeps every line it does not own.
     purge: &BTreeMap<String, String>,
 ) -> std::io::Result<()> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(existing) => existing,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            return Err(std::io::Error::new(
+                error.kind(),
+                format!("{}: {error}", path.display()),
+            ))
+        }
+    };
+    let out = merged(&existing, owned, purge)?;
+    // Publish only after the replacement is private and durable. Tightening permissions after
+    // writing exposes new bytes through the old mode (and through any links to the old inode).
+    write_private_file(path, out.as_bytes())
+}
+
+/// The text `write` puts in a file that holds `existing`: its lines, less the ones `owned` or
+/// `purge` names, then `owned` under the banner.
+pub(crate) fn merged(
+    existing: &str,
+    owned: &BTreeMap<String, String>,
+    purge: &BTreeMap<String, String>,
+) -> std::io::Result<String> {
     // Each unquoted row is one setting. A line break in a model name must not become another
     // setting, and a refused update must leave the previous file untouched.
     if owned
@@ -2079,17 +2134,7 @@ pub fn write(
             "OpenBot setting names and values must not contain line breaks.",
         ));
     }
-    let existing = match std::fs::read_to_string(path) {
-        Ok(existing) => existing,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => {
-            return Err(std::io::Error::new(
-                error.kind(),
-                format!("{}: {error}", path.display()),
-            ))
-        }
-    };
-    let carried = carried(&existing);
+    let carried = carried(existing);
     let mut out = String::new();
 
     for line in existing.lines() {
@@ -2122,10 +2167,7 @@ pub fn write(
         let value = carried.get(key).unwrap_or(value);
         out.push_str(&format!("{key}={value}\n"));
     }
-
-    // Publish only after the replacement is private and durable. Tightening permissions after
-    // writing exposes new bytes through the old mode (and through any links to the old inode).
-    write_private_file(path, out.as_bytes())
+    Ok(out)
 }
 
 #[cfg(test)]
